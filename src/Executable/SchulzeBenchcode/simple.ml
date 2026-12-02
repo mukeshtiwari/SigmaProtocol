@@ -96,19 +96,21 @@ let () =
     r3_rX = random_list lk; r3_a = random_list w;
     r3_a0 = random_list kk; r3_bm = random_list kk; r3_r0 = random_field (); r3_sm = random_field ();
     r3_t1 = random_list (r + 1); r3_t2 = random_list (r - 1) } in
-  let enc_times = ref [] and ver_times = ref [] and ok = ref true and size = ref (0, 0) in
+  let enc_times = ref [] and full_times = ref [] and ver_times = ref [] and ok = ref true and size = ref (0, 0) in
   for _ = 1 to iters do
     let sn = List.init m (fun _ -> big (random_int (m + 1))) in
     let rd = fresh_rand () in
-    (* the three passes of the Fiat–Shamir prover; the last is the prover's cost *)
-    let b0 = encrypt_ballot3_bench n (big lk) h1 gs1 chal0 sn rd in
-    let ch1 = challenges3_bench n oracle b0 in
-    let b1 = encrypt_ballot3_bench n (big lk) h1 gs1 ch1 sn rd in
-    let ch2 = challenges3_bench n oracle b1 in
-    let (b2, te) = time_it (fun () -> encrypt_ballot3_bench n (big lk) h1 gs1 ch2 sn rd) in
+    (* the three passes of the Fiat–Shamir prover, as run by the voter;
+       [tf] times all of them, [te] the last pass alone *)
+    let ((b2, te), tf) = time_it (fun () ->
+      let b0 = encrypt_ballot3_bench n (big lk) h1 gs1 chal0 sn rd in
+      let ch1 = challenges3_bench n oracle b0 in
+      let b1 = encrypt_ballot3_bench n (big lk) h1 gs1 ch1 sn rd in
+      let ch2 = challenges3_bench n oracle b1 in
+      time_it (fun () -> encrypt_ballot3_bench n (big lk) h1 gs1 ch2 sn rd)) in
     let (v, tv) = time_it (fun () -> nizk_verify_ballot3_bench n (big lk) h1 gs1 oracle b2) in
     ok := !ok && v; size := size_ballot3 b2;
-    enc_times := te :: !enc_times; ver_times := tv :: !ver_times
+    enc_times := te :: !enc_times; full_times := tf :: !full_times; ver_times := tv :: !ver_times
   done;
   (* tampering: the verifier must reject a changed ciphertext (the random
      linear combination no longer matches the committed bits), a changed
@@ -129,6 +131,7 @@ let () =
     (nizk_verify_ballot3_bench n (big lk) h1 gs1 oracle { b2 with SS.b3_CX = tampered_cx });
   let (gel, fel) = !size in
   Printf.printf "ballot (%d iterations, all verified = %b)\n" iters !ok;
+  Printf.printf "  encryption + proofs (full Fiat-Shamir prover, three passes): median %.2f s\n" (median !full_times);
   Printf.printf "  encryption + proofs (one prover pass): median %.2f s\n" (median !enc_times);
   Printf.printf "  verification:                          median %.2f s\n" (median !ver_times);
   Printf.printf "  size: %d group elements, %d field elements, %.1f KB\n%!" gel fel (kb !size)
